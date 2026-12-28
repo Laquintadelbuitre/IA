@@ -1,0 +1,273 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pitch Vision</title>
+<style>
+  :root {
+    --bg: #f5f6f4; --panel: #ffffff; --ink: #15201a; --dim: #66736b; --line: #dfe4df;
+    --accent: #1f7a45; --accent-ink: #ffffff; --warn: #b4531a; --err: #b3261e; --chip: #eef2ee;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0f1612; --panel: #17211b; --ink: #e8efe9; --dim: #93a398; --line: #2a372f;
+      --accent: #46b676; --accent-ink: #07130c; --warn: #e0883f; --err: #f2766d; --chip: #1f2c24;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 1100px; margin: 0 auto; padding: 24px 16px 64px; }
+  h1 { font-size: 26px; margin: 0 0 4px; letter-spacing: -.01em; }
+  h2 { font-size: 17px; margin: 0 0 12px; display: flex; gap: 10px; align-items: center; }
+  .num { display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 50%;
+         background: var(--accent); color: var(--accent-ink); font-size: 14px; font-weight: 600; }
+  .sub { color: var(--dim); margin: 0 0 20px; }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 18px; margin-bottom: 16px; }
+  section[hidden] { display: none; }
+  .drop { display: block; border: 2px dashed var(--line); border-radius: 10px; padding: 28px; text-align: center; color: var(--dim); cursor: pointer; }
+  .drop.over { border-color: var(--accent); color: var(--ink); }
+  button, select, input { font: inherit; color: inherit; }
+  button { background: var(--accent); color: var(--accent-ink); border: 0; border-radius: 8px; padding: 8px 14px; cursor: pointer; font-weight: 600; }
+  button.ghost { background: var(--chip); color: var(--ink); font-weight: 500; }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  select, input[type=number] { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 7px 9px; }
+  input[type=number] { width: 84px; }
+  .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 10px 0; }
+  .grid { display: grid; grid-template-columns: 1fr 340px; gap: 16px; align-items: start; }
+  @media (max-width: 860px) { .grid { grid-template-columns: 1fr; } }
+  canvas { width: 100%; height: auto; display: block; border-radius: 8px; border: 1px solid var(--line); background: #000; }
+  canvas.frame { cursor: crosshair; }
+  .hint { color: var(--dim); font-size: 13px; }
+  ul.pairs { list-style: none; margin: 8px 0 0; padding: 0; max-height: 220px; overflow: auto; }
+  ul.pairs li { display: flex; justify-content: space-between; gap: 8px; padding: 4px 8px; border-radius: 6px; font-size: 13px; }
+  ul.pairs li:nth-child(odd) { background: var(--chip); }
+  ul.pairs button { padding: 0 8px; background: transparent; color: var(--err); font-size: 16px; }
+  .bar { height: 10px; background: var(--chip); border-radius: 99px; overflow: hidden; }
+  .bar > i { display: block; height: 100%; background: var(--accent); width: 0; transition: width .3s; }
+  video, img.preview { width: 100%; border-radius: 10px; border: 1px solid var(--line); background: #000; }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; }
+  th, td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--line); }
+  th { color: var(--dim); font-weight: 500; }
+  .dot { display: inline-block; width: 11px; height: 11px; border-radius: 50%; margin-right: 6px; border: 1px solid rgba(0,0,0,.3); vertical-align: -1px; }
+  .err { color: var(--err); } .warn { color: var(--warn); }
+  .poss { display: flex; height: 26px; border-radius: 6px; overflow: hidden; margin: 6px 0 14px; font-size: 13px; font-weight: 600; }
+  .poss span { display: grid; place-items: center; min-width: 38px; color: #fff; text-shadow: 0 0 3px #000; }
+  a.dl { display: inline-block; margin-right: 12px; color: var(--accent); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Pitch Vision</h1>
+  <p class="sub">Chargez un extrait de match (plan large fixe ou panoramique), calibrez le terrain en quelques clics, puis obtenez la carte tactique et les statistiques estimées.</p>
+
+  <section id="s1">
+    <h2><span class="num">1</span> Charger la vidéo</h2>
+    <label class="drop" id="drop">
+      <input id="file" type="file" accept="video/*" hidden>
+      <div id="dropText">Glissez une vidéo ici ou cliquez pour choisir un fichier (10 à 60 secondes recommandées)</div>
+    </label>
+    <p class="hint" id="upMsg"></p>
+  </section>
+
+  <section id="s2" hidden>
+    <h2><span class="num">2</span> Calibrer le terrain</h2>
+    <p class="hint">Choisissez un repère dans la liste, puis cliquez sur son emplacement dans la <b>première image</b>. Placez au moins 4 repères, bien répartis et non alignés (idéalement 6 ou plus). Vous pouvez aussi cliquer sur le schéma pour choisir le repère.</p>
+    <div class="row">
+      <label>Longueur du terrain (m) <input id="plen" type="number" value="105" min="40" max="130"></label>
+      <label>Largeur (m) <input id="pwid" type="number" value="68" min="30" max="95"></label>
+    </div>
+    <div class="grid">
+      <div><canvas id="frame" class="frame"></canvas></div>
+      <div>
+        <select id="lm" style="width:100%"></select>
+        <div style="margin-top:8px"><canvas id="pitch"></canvas></div>
+        <ul class="pairs" id="pairs"></ul>
+        <div class="row">
+          <button class="ghost" id="undo">Annuler le dernier</button>
+          <button class="ghost" id="check">Vérifier la calibration</button>
+        </div>
+      </div>
+    </div>
+    <div id="checkOut" hidden>
+      <p class="hint" id="checkMsg"></p>
+      <img class="preview" id="checkImg" alt="Contrôle de calibration">
+    </div>
+  </section>
+
+  <section id="s3" hidden>
+    <h2><span class="num">3</span> Options et analyse</h2>
+    <div class="row">
+      <label>Durée max (s) <input id="maxs" type="number" value="30" min="2" max="300"></label>
+      <label>Une image sur <input id="stride" type="number" value="2" min="1" max="10"></label>
+      <label>Début (s) <input id="starts" type="number" value="0" min="0"></label>
+      <label>Tuiles <select id="tiles"><option value="0">Aucune (rapide)</option><option value="2">2×1</option><option value="3">3×2 (petits objets, lent)</option></select></label>
+      <label><input id="static" type="checkbox"> Caméra fixe (pas de panoramique)</label>
+      <label><input id="scaleknown" type="checkbox" checked> Repères métriques (distances/vitesses)</label>
+    </div>
+    <p class="hint">Sans carte graphique, comptez plusieurs secondes de calcul par seconde de vidéo. « Une image sur 2 » divise le temps par deux.</p>
+    <button id="go" disabled>Lancer l'analyse</button>
+    <div style="margin-top:14px" id="progWrap" hidden>
+      <div class="bar"><i id="bar"></i></div>
+      <p class="hint" id="progMsg"></p>
+    </div>
+  </section>
+
+  <section id="s4" hidden>
+    <h2><span class="num">4</span> Résultats</h2>
+    <video id="vid" controls playsinline></video>
+    <div id="links" style="margin:12px 0"></div>
+    <div id="stats"></div>
+  </section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const S = { job: null, img: null, lms: [], pairs: [], scale: 8, margin: 20, pitchImg: null };
+
+// ---------- 1. upload ----------
+$('file').addEventListener('change', e => e.target.files[0] && upload(e.target.files[0]));
+['dragover', 'dragenter'].forEach(ev => $('drop').addEventListener(ev, e => { e.preventDefault(); $('drop').classList.add('over'); }));
+['dragleave', 'drop'].forEach(ev => $('drop').addEventListener(ev, e => { e.preventDefault(); $('drop').classList.remove('over'); }));
+$('drop').addEventListener('drop', e => e.dataTransfer.files[0] && upload(e.dataTransfer.files[0]));
+
+async function upload(file) {
+  $('upMsg').className = 'hint'; $('upMsg').textContent = 'Envoi en cours…';
+  const fd = new FormData(); fd.append('file', file);
+  try {
+    const r = await fetch('/api/jobs', { method: 'POST', body: fd });
+    if (!r.ok) throw new Error((await r.json()).detail || r.statusText);
+    S.job = await r.json(); S.pairs = [];
+    $('dropText').textContent = file.name;
+    $('upMsg').textContent = `${S.job.width}×${S.job.height}, ${S.job.fps.toFixed(0)} i/s` + (S.job.duration_s ? `, ${S.job.duration_s} s` : '');
+    S.img = new Image();
+    S.img.onload = async () => { $('s2').hidden = false; $('s3').hidden = false; await loadLandmarks(); redraw(); };
+    S.img.src = `/api/jobs/${S.job.id}/frame.jpg`;
+  } catch (e) { $('upMsg').className = 'hint err'; $('upMsg').textContent = 'Erreur : ' + e.message; }
+}
+
+// ---------- 2. calibration ----------
+async function loadLandmarks() {
+  const L = +$('plen').value, W = +$('pwid').value;
+  const r = await (await fetch(`/api/landmarks?length=${L}&width=${W}`)).json();
+  const keep = $('lm').value;
+  S.lms = r.landmarks; S.scale = r.scale; S.margin = r.margin;
+  $('lm').innerHTML = S.lms.map((l, i) => `<option value="${i}">${l.name}</option>`).join('');
+  if (keep) $('lm').value = keep;
+  S.pitchImg = new Image(); S.pitchImg.onload = redraw; S.pitchImg.src = r.pitch_png;
+  S.pairs = [];   // le changement de dimensions invalide les repères posés
+}
+$('plen').addEventListener('change', async () => { await loadLandmarks(); redraw(); });
+$('pwid').addEventListener('change', async () => { await loadLandmarks(); redraw(); });
+$('lm').addEventListener('change', redraw);
+
+$('frame').addEventListener('click', e => {
+  const c = $('frame'), rc = c.getBoundingClientRect();
+  const px = (e.clientX - rc.left) * c.width / rc.width, py = (e.clientY - rc.top) * c.height / rc.height;
+  const i = +$('lm').value, lm = S.lms[i];
+  S.pairs = S.pairs.filter(p => p.i !== i);
+  S.pairs.push({ i, name: lm.name, px, py, x: lm.x, y: lm.y });
+  redraw();
+});
+$('pitch').addEventListener('click', e => {
+  const c = $('pitch'), rc = c.getBoundingClientRect();
+  const x = ((e.clientX - rc.left) * c.width / rc.width - S.margin) / S.scale;
+  const y = ((e.clientY - rc.top) * c.height / rc.height - S.margin) / S.scale;
+  let best = 0, bd = 1e9;
+  S.lms.forEach((l, i) => { const d = Math.hypot(l.x - x, l.y - y); if (d < bd) { bd = d; best = i; } });
+  $('lm').value = best; redraw();
+});
+$('undo').addEventListener('click', () => { S.pairs.pop(); redraw(); });
+
+function redraw() {
+  if (!S.img) return;
+  const c = $('frame'), g = c.getContext('2d');
+  c.width = S.img.naturalWidth; c.height = S.img.naturalHeight;
+  g.drawImage(S.img, 0, 0);
+  const r = Math.max(6, c.width / 150);
+  S.pairs.forEach((p, k) => {
+    g.beginPath(); g.arc(p.px, p.py, r, 0, 7); g.fillStyle = '#ffd400'; g.fill();
+    g.lineWidth = 2; g.strokeStyle = '#000'; g.stroke();
+    g.font = `bold ${r * 2.2}px sans-serif`; g.fillStyle = '#fff'; g.strokeText(k + 1, p.px + r + 3, p.py - r); g.fillText(k + 1, p.px + r + 3, p.py - r);
+  });
+  if (S.pitchImg && S.pitchImg.complete) {
+    const pc = $('pitch'), pg = pc.getContext('2d');
+    pc.width = S.pitchImg.naturalWidth; pc.height = S.pitchImg.naturalHeight;
+    pg.drawImage(S.pitchImg, 0, 0);
+    const used = new Set(S.pairs.map(p => p.i)), sel = +$('lm').value;
+    S.lms.forEach((l, i) => {
+      pg.beginPath(); pg.arc(l.x * S.scale + S.margin, l.y * S.scale + S.margin, i === sel ? 7 : 4, 0, 7);
+      pg.fillStyle = i === sel ? '#ffd400' : used.has(i) ? '#6ee79a' : 'rgba(255,255,255,.55)'; pg.fill();
+      if (i === sel) { pg.lineWidth = 2; pg.strokeStyle = '#000'; pg.stroke(); }
+    });
+  }
+  $('pairs').innerHTML = S.pairs.map((p, k) => `<li><span>${k + 1}. ${p.name}</span><button data-k="${k}" title="Supprimer">×</button></li>`).join('');
+  document.querySelectorAll('#pairs button').forEach(b => b.onclick = () => { S.pairs.splice(+b.dataset.k, 1); redraw(); });
+  $('go').disabled = S.pairs.length < 4;
+  $('go').textContent = S.pairs.length < 4 ? `Placez encore ${4 - S.pairs.length} repère(s)` : "Lancer l'analyse";
+}
+
+const payloadPoints = () => S.pairs.map(p => ({ px: p.px, py: p.py, x: p.x, y: p.y }));
+
+$('check').addEventListener('click', async () => {
+  if (S.pairs.length < 4) { alert('Placez au moins 4 repères.'); return; }
+  const r = await fetch(`/api/jobs/${S.job.id}/preview`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ points: payloadPoints(), pitch_length: +$('plen').value, pitch_width: +$('pwid').value }) });
+  const j = await r.json();
+  if (!r.ok) { alert(j.detail || 'Erreur'); return; }
+  const worst = Math.max(...j.errors_m);
+  $('checkOut').hidden = false;
+  $('checkMsg').className = 'hint ' + (worst > 2 ? 'warn' : '');
+  $('checkMsg').textContent = `Erreur de reprojection : max ${worst.toFixed(2)} m. ` +
+    (worst > 2 ? 'Vérifiez vos clics : les lignes jaunes doivent se superposer aux lignes réelles du terrain.' : 'Les lignes jaunes doivent suivre les lignes réelles du terrain.');
+  $('checkImg').src = j.image + '?t=' + Date.now();
+});
+
+// ---------- 3. analyse ----------
+$('go').addEventListener('click', async () => {
+  $('go').disabled = true; $('progWrap').hidden = false; $('s4').hidden = true;
+  const body = { points: payloadPoints(), pitch_length: +$('plen').value, pitch_width: +$('pwid').value,
+    stride: +$('stride').value, max_seconds: +$('maxs').value, static_camera: $('static').checked,
+    start_seconds: +$('starts').value, tiles: +$('tiles').value, scale_known: $('scaleknown').checked };
+  const r = await fetch(`/api/jobs/${S.job.id}/process`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  if (!r.ok) { $('progMsg').className = 'hint err'; $('progMsg').textContent = (await r.json()).detail; $('go').disabled = false; return; }
+  poll();
+});
+
+async function poll() {
+  const j = await (await fetch(`/api/jobs/${S.job.id}`)).json();
+  $('bar').style.width = (100 * j.progress) + '%';
+  $('progMsg').className = 'hint'; $('progMsg').textContent = j.message || '';
+  if (j.state === 'running') return setTimeout(poll, 1000);
+  $('go').disabled = false;
+  if (j.state === 'error') { $('progMsg').className = 'hint err'; $('progMsg').textContent = j.message; return; }
+  showResults(j);
+}
+
+// ---------- 4. résultats ----------
+const rgb = bgr => `rgb(${bgr[2]},${bgr[1]},${bgr[0]})`;
+function showResults(j) {
+  const s = j.summary, col = s.team_colors_bgr;
+  $('s4').hidden = false;
+  $('vid').src = j.files['dashboard.mp4'] + '?t=' + Date.now();
+  $('links').innerHTML = [['dashboard.mp4', 'Vidéo (MP4)'], ['positions.csv', 'Positions image par image (CSV)'], ['stats.json', 'Statistiques (JSON)'], ['fragments.csv', 'Fragments de suivi (CSV)'], ['scene3d.json', 'Données pour la vue 3D (JSON)'], ['calibration.json', 'Calibration (JSON)']]
+    .map(([n, l]) => `<a class="dl" href="${j.files[n]}" download="${n}">${l}</a>`).join('');
+  const names = ['Équipe A', 'Équipe B'];
+  const rows = Object.entries(s.players).sort((a, b) => b[1].distance_m - a[1].distance_m).map(([id, p]) =>
+    `<tr><td>#${id}</td><td><span class="dot" style="background:${rgb(col[p.team] || col[2])}"></span>${p.team < 2 ? names[p.team] : 'Autre / arbitre'}</td><td>${p.seconds_visible}</td><td>${p.distance_m}</td><td>${p.max_speed_kmh}</td></tr>`).join('');
+  $('stats').innerHTML = `
+    <div class="poss"><span style="background:${rgb(col[0])};width:${s.possession_pct[0]}%">${s.possession_pct[0]}%</span><span style="background:${rgb(col[1])};width:${s.possession_pct[1]}%">${s.possession_pct[1]}%</span></div>
+    <table><tr><th></th><th>${names[0]}</th><th>${names[1]}</th></tr>
+      <tr><td>Passes (heuristique)</td><td>${s.passes[0]}</td><td>${s.passes[1]}</td></tr>
+      <tr><td>Duels gagnés</td><td>${s.duels_won[0]}</td><td>${s.duels_won[1]}</td></tr>
+      <tr><td>Pertes de balle</td><td>${s.turnovers[0]}</td><td>${s.turnovers[1]}</td></tr></table>
+    <p class="hint">Ballon détecté sur ${s.ball_visible_pct} % des images analysées.</p>
+    <h3 style="font-size:15px">Joueurs suivis</h3>
+    <table><tr><th>ID</th><th>Équipe</th><th>Temps visible (s)</th><th>Distance (m)</th><th>Vitesse max (km/h)</th></tr>${rows}</table>
+    <p class="hint warn">${s.caveats.join(' ')}</p>`;
+  $('s4').scrollIntoView({ behavior: 'smooth' });
+}
+</script>
+</body>
+</html>
