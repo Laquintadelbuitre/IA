@@ -1,0 +1,3 @@
+-r requirements-core.txt
+# Détecteur par défaut (installe PyTorch). Licence AGPL-3.0 : voir README.
+ultralytics>=8.3
